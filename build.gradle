@@ -9,12 +9,12 @@ version "2.1.0"
 def jerseyVersion = "2.31"
 def junitVersion = "5.6.2"
 
-java {
-    sourceCompatibility = JavaVersion.VERSION_25
-    targetCompatibility = JavaVersion.VERSION_25
+// Build with JDK 25 (or any JDK 11+), but emit Java 11 bytecode (class file 55)
+// so the same zip runs on Function runtimes Java|11 through Java|25.
+tasks.withType(JavaCompile).configureEach {
+    options.release = 11
+    options.encoding = "UTF-8"
 }
-
-compileJava.options.encoding = "UTF-8"
 
 repositories {
     maven {
