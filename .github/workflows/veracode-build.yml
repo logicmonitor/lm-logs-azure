@@ -1,0 +1,72 @@
+# Custom Veracode build for this repo.
+# use_custom_workflow / repository_dispatch type must match veracode.yml.
+# Must exist on the default branch (master) for repository_dispatch to fire.
+name: Veracode Build
+
+on:
+  repository_dispatch:
+    types: [veracode-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+  actions: write
+  checks: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout requested commit
+        uses: actions/checkout@v4
+        with:
+          # Veracode sends the SHA to scan (e.g. from test); workflow_dispatch uses HEAD.
+          ref: ${{ github.event.client_payload.sha || github.sha }}
+          token: ${{ github.event.client_payload.token || github.token }}
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build Azure Functions package
+        env:
+          # Required by build.gradle for GitHub Packages (lm-data-sdk).
+          # Prefer repo/org secrets if GITHUB_TOKEN cannot read the package.
+          GITHUB_USERNAME: ${{ secrets.GITHUB_USERNAME || github.repository_owner }}
+          GITHUB_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+        run: ./gradlew clean azureFunctionsPackageZip -x test --stacktrace
+
+      - name: Upload Veracode artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: veracode-artifact
+          path: build/azure-functions/lm-logs-azure-1.0.zip
+          if-no-files-found: error
+
+  register:
+    needs: build
+    if: github.event_name == 'repository_dispatch'
+    runs-on: ubuntu-latest
+    name: register
+    steps:
+      - name: Register build
+        id: register-build
+        uses: veracode/github-actions-integration-helper@v0.1.12
+        with:
+          action: registerBuild
+          token: ${{ github.event.client_payload.token }}
+          appname: ${{ github.event.client_payload.user_config.profile_name }}
+          source_repository: ${{ github.event.client_payload.repository.full_name }}
+          check_run_id: ${{ github.run_id }}
+          check_run_name: ${{ github.workflow }}
+          head_sha: ${{ github.event.client_payload.sha }}
+          event_type: ${{ github.event.client_payload.event_type }}
+          branch: ${{ github.event.client_payload.user_config.sandbox_scan.branch }}
+          issue_trigger_flow: ${{ github.event.client_payload.user_config.issue_trigger_flow }}
