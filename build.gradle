@@ -1,15 +1,21 @@
 plugins {
     id "java"
-    id "com.microsoft.azure.azurefunctions" version "1.16.1"
+    id "com.microsoft.azure.azurefunctions" version "1.17.0"
 }
 
 group "com.logicmonitor"
-version "2.0.8"
+version "2.1.0"
 
-def jerseyVersion = "2.31"
+def jerseyVersion = "2.48"
+def jacksonVersion = "2.23.1"
 def junitVersion = "5.6.2"
 
-compileJava.options.encoding = "UTF-8"
+// Build with JDK 25 (or any JDK 11+), but emit Java 11 bytecode (class file 55)
+// so the same zip runs on Function runtimes Java|11 through Java|25.
+tasks.withType(JavaCompile).configureEach {
+    options.release = 11
+    options.encoding = "UTF-8"
+}
 
 repositories {
     maven {
@@ -27,18 +33,22 @@ repositories {
 }
 
 dependencies {
+    // Align transitive Jackson/Jersey from lm-logs-sdk-java (no force/override)
+    implementation platform("com.fasterxml.jackson:jackson-bom:${jacksonVersion}")
+    implementation platform("org.glassfish.jersey:jersey-bom:${jerseyVersion}")
+
     implementation(
             "com.logicmonitor:lm-data-sdk:0.0.5-alpha",
             "com.microsoft.azure.functions:azure-functions-java-library:1.4.0",
             "com.logicmonitor:lm-logs-sdk-java:1.2",
             "com.google.code.gson:gson:2.13.1"
     )
-    implementation 'com.squareup.okhttp3:okhttp:4.9.3'
-    implementation 'com.squareup.okhttp3:logging-interceptor:4.9.3'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'com.squareup.okhttp3:logging-interceptor:4.12.0'
     implementation 'io.gsonfire:gson-fire:1.8.5'
     implementation 'org.slf4j:slf4j-api:1.7.25'
-    implementation 'org.apache.commons:commons-lang3:3.9'
-    implementation 'com.jayway.jsonpath:json-path:2.5.0'
+    implementation 'org.apache.commons:commons-lang3:3.18.0'
+    implementation 'com.jayway.jsonpath:json-path:2.10.0'
     implementation 'org.slf4j:slf4j-nop:1.7.25'
 
     testImplementation(
@@ -53,6 +63,7 @@ dependencies {
             "junit:junit:4.12"
     )
     testRuntimeOnly(
+            "org.junit.platform:junit-platform-launcher",
             "org.junit.vintage:junit-vintage-engine:${junitVersion}",
             "org.glassfish.jaxb:jaxb-runtime:2.3.3"
     )
@@ -64,6 +75,11 @@ clean {
 
 test {
     useJUnitPlatform()
+    // System Lambda mutates ProcessEnvironment via reflection; required on Java 17+
+    jvmArgs = [
+            '--add-opens', 'java.base/java.util=ALL-UNNAMED',
+            '--add-opens', 'java.base/java.lang=ALL-UNNAMED'
+    ]
     testLogging {
         events "passed", "skipped", "failed"
     }
@@ -86,7 +102,7 @@ azurefunctions {
 
     runtime {
         os = "linux"
-        javaVersion = "11"
+        javaVersion = "25"
     }
 
     authentication {
